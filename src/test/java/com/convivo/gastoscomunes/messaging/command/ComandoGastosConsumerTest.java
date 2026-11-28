@@ -1,6 +1,9 @@
 package com.convivo.gastoscomunes.messaging.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -302,6 +305,8 @@ class ComandoGastosConsumerTest {
 
     @Test
     void debeIgnorarComandoSiClaimChocaConPkYEnviarAck() throws IOException {
+        // primera consulta (camino rapido): no existe; tras el choque de PK: otro consumidor ya lo creo
+        when(solicitudJobRepository.existsById("ticket-dup")).thenReturn(false, true);
         when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class)))
                 .thenThrow(new DataIntegrityViolationException("PK duplicada"));
         Channel channel = mock(Channel.class);
@@ -311,5 +316,36 @@ class ComandoGastosConsumerTest {
         verify(gastoComunService, never()).crear(any(GastoComunRequest.class));
         verify(solicitudJobRepository, never()).save(any(SolicitudJob.class));
         verify(channel).basicAck(8L, false);
+    }
+
+    @Test
+    void debePropagarExcepcionSiClaimFallaPorOtraRestriccionSinJobExistente() throws IOException {
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class)))
+                .thenThrow(new DataIntegrityViolationException("NOT NULL"));
+        Channel channel = mock(Channel.class);
+
+        assertThatThrownBy(() -> consumer.recibir(mensajeAmqp(9L), channel))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        verify(gastoComunService, never()).crear(any(GastoComunRequest.class));
+        verify(channel, never()).basicAck(anyLong(), anyBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"ticket_id\": \"  \",", "\"ticket_id\": null,", ""})
+    void debeIgnorarComandoSinTicketIdYEnviarAck(String campoTicket) throws IOException {
+        Message message = mock(Message.class);
+        MessageProperties props = new MessageProperties();
+        props.setDeliveryTag(10L);
+        when(message.getMessageProperties()).thenReturn(props);
+        when(message.getBody()).thenReturn(
+                ("{" + campoTicket + "\"accion\": \"REGISTRAR_GASTO\", \"usuario_id\": \"admin-1\", \"payload\": {}}").getBytes());
+        Channel channel = mock(Channel.class);
+
+        consumer.recibir(message, channel);
+
+        verify(gastoComunService, never()).crear(any(GastoComunRequest.class));
+        verify(solicitudJobRepository, never()).saveAndFlush(any(SolicitudJob.class));
+        verify(channel).basicAck(10L, false);
     }
 }
