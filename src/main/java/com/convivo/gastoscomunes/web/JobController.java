@@ -6,9 +6,11 @@ import com.convivo.gastoscomunes.exception.RecursoNoEncontradoException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -25,8 +27,14 @@ public class JobController {
     }
 
     @GetMapping("/{ticketId}")
-    public ResponseEntity<Map<String, Object>> obtenerJob(@PathVariable String ticketId) {
-        SolicitudJob job = solicitudJobRepository.findById(ticketId)
+    public ResponseEntity<Map<String, Object>> obtenerJob(
+            @PathVariable String ticketId,
+            @RequestHeader(value = "X-Usuario-Sub", required = false) String usuarioSub) {
+        if (usuarioSub == null || usuarioSub.isBlank()) {
+            throw new InsufficientAuthenticationException("Identidad de usuario ausente");
+        }
+        // Ticket ajeno e inexistente responden igual: no se filtra la existencia del ticket.
+        SolicitudJob job = solicitudJobRepository.findByTicketIdAndUsuarioId(ticketId, usuarioSub)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Job no encontrado con ticket " + ticketId));
 
         Map<String, Object> resp = new LinkedHashMap<>();

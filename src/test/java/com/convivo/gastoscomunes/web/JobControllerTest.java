@@ -62,6 +62,7 @@ class JobControllerTest {
     @Test
     void debeRetornarEstadoDeJobPorTicketId() throws Exception {
         mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
+                        .header("X-Usuario-Sub", "user-admin-1")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticket_id", is("ticket-123")))
@@ -72,7 +73,31 @@ class JobControllerTest {
     @Test
     void debeRetornar404SiJobNoExiste() throws Exception {
         mockMvc.perform(get("/api/v1/gastos/jobs/ticket-inexistente")
+                        .header("X-Usuario-Sub", "user-admin-1")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void debeRetornar404SiElJobPerteneceAOtroUsuario() throws Exception {
+        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
+                        .header("X-Usuario-Sub", "otro-usuario")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void debeRetornar401SiFaltaElHeaderDeIdentidad() throws Exception {
+        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void debeRetornar401SiElHeaderDeIdentidadEstaEnBlanco() throws Exception {
+        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
+                        .header("X-Usuario-Sub", " ")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
+                .andExpect(status().isUnauthorized());
     }
 }
