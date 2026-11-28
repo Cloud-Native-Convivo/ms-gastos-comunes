@@ -1,9 +1,13 @@
 package com.convivo.gastoscomunes.messaging.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -24,8 +28,11 @@ import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class ComandoGastosConsumerTest {
 
@@ -70,8 +77,7 @@ class ComandoGastosConsumerTest {
         when(gastoMock.getMonto()).thenReturn(BigDecimal.valueOf(45000));
         when(gastoComunService.crear(any(GastoComunRequest.class))).thenReturn(gastoMock);
 
-        when(solicitudJobRepository.findById("ticket-101")).thenReturn(Optional.empty());
-        when(solicitudJobRepository.save(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
 
         consumer.procesarComando(root);
 
@@ -105,10 +111,7 @@ class ComandoGastosConsumerTest {
         when(gastoActualizado.getConcepto()).thenReturn("Gasto Actualizado");
         when(gastoComunService.actualizar(eq(15L), eq("cond-1"), any(GastoComunRequest.class))).thenReturn(gastoActualizado);
 
-        SolicitudJob jobExistente = new SolicitudJob(
-                "ticket-102", "GASTOS", "ACTUALIZAR_GASTO", "admin-1", "PENDIENTE", null, null, Instant.now(), Instant.now());
-        when(solicitudJobRepository.findById("ticket-102")).thenReturn(Optional.of(jobExistente));
-        when(solicitudJobRepository.save(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
 
         consumer.procesarComando(root);
 
@@ -133,8 +136,7 @@ class ComandoGastosConsumerTest {
         """;
         JsonNode root = objectMapper.readTree(json);
 
-        when(solicitudJobRepository.findById("ticket-103")).thenReturn(Optional.empty());
-        when(solicitudJobRepository.save(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
 
         consumer.procesarComando(root);
 
@@ -168,8 +170,7 @@ class ComandoGastosConsumerTest {
         when(gastoComunService.registrarPago(eq(25L), eq("cond-1"), any(PagoRequest.class), any(UsuarioContexto.class)))
                 .thenReturn(pagoMock);
 
-        when(solicitudJobRepository.findById("ticket-104")).thenReturn(Optional.empty());
-        when(solicitudJobRepository.save(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
 
         consumer.procesarComando(root);
 
@@ -190,8 +191,7 @@ class ComandoGastosConsumerTest {
         }
         """;
         JsonNode root = objectMapper.readTree(json);
-        when(solicitudJobRepository.findById("ticket-999")).thenReturn(Optional.empty());
-        when(solicitudJobRepository.save(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
 
         consumer.procesarComando(root);
 
@@ -215,8 +215,7 @@ class ComandoGastosConsumerTest {
         JsonNode root = objectMapper.readTree(json);
         org.mockito.Mockito.doThrow(new RuntimeException("Gasto no encontrado"))
                 .when(gastoComunService).eliminar(999L, null);
-        when(solicitudJobRepository.findById("ticket-err")).thenReturn(Optional.empty());
-        when(solicitudJobRepository.save(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
 
         consumer.procesarComando(root);
 
@@ -243,8 +242,7 @@ class ComandoGastosConsumerTest {
         when(message.getMessageProperties()).thenReturn(props);
         when(message.getBody()).thenReturn(json.getBytes());
 
-        when(solicitudJobRepository.findById("ticket-ack")).thenReturn(Optional.empty());
-        when(solicitudJobRepository.save(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Channel channel = mock(Channel.class);
 
@@ -266,5 +264,88 @@ class ComandoGastosConsumerTest {
         consumer.recibir(message, channel);
 
         verify(channel).basicReject(42L, false);
+    }
+
+    private static final String JSON_REGISTRAR_GASTO = """
+    {
+        "ticket_id": "ticket-dup",
+        "modulo": "GASTOS",
+        "accion": "REGISTRAR_GASTO",
+        "usuario_id": "admin-1",
+        "payload": {"condominio_id": "cond-1", "unidad_id": "101-A", "concepto": "Gasto", "monto": 1000}
+    }
+    """;
+
+    private Message mensajeAmqp(long deliveryTag) {
+        Message message = mock(Message.class);
+        MessageProperties props = new MessageProperties();
+        props.setDeliveryTag(deliveryTag);
+        when(message.getMessageProperties()).thenReturn(props);
+        when(message.getBody()).thenReturn(JSON_REGISTRAR_GASTO.getBytes());
+        return message;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"COMPLETADO", "PROCESANDO", "FALLIDO"})
+    void debeIgnorarComandoSiJobYaExisteYEnviarAck(String estado) throws IOException {
+        SolicitudJob existente = new SolicitudJob(
+                "ticket-dup", "GASTOS", "REGISTRAR_GASTO", "admin-1", estado, null, null, Instant.now(), Instant.now());
+        when(solicitudJobRepository.findById("ticket-dup")).thenReturn(Optional.of(existente));
+        when(solicitudJobRepository.existsById("ticket-dup")).thenReturn(true);
+        Channel channel = mock(Channel.class);
+
+        consumer.recibir(mensajeAmqp(7L), channel);
+
+        verify(gastoComunService, never()).crear(any(GastoComunRequest.class));
+        verify(solicitudJobRepository, never()).saveAndFlush(any(SolicitudJob.class));
+        verify(solicitudJobRepository, never()).save(any(SolicitudJob.class));
+        assertThat(existente.getEstado()).isEqualTo(estado);
+        verify(channel).basicAck(7L, false);
+    }
+
+    @Test
+    void debeIgnorarComandoSiClaimChocaConPkYEnviarAck() throws IOException {
+        // primera consulta (camino rapido): no existe; tras el choque de PK: otro consumidor ya lo creo
+        when(solicitudJobRepository.existsById("ticket-dup")).thenReturn(false, true);
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class)))
+                .thenThrow(new DataIntegrityViolationException("PK duplicada"));
+        Channel channel = mock(Channel.class);
+
+        consumer.recibir(mensajeAmqp(8L), channel);
+
+        verify(gastoComunService, never()).crear(any(GastoComunRequest.class));
+        verify(solicitudJobRepository, never()).save(any(SolicitudJob.class));
+        verify(channel).basicAck(8L, false);
+    }
+
+    @Test
+    void debePropagarExcepcionSiClaimFallaPorOtraRestriccionSinJobExistente() throws IOException {
+        when(solicitudJobRepository.saveAndFlush(any(SolicitudJob.class)))
+                .thenThrow(new DataIntegrityViolationException("NOT NULL"));
+        Channel channel = mock(Channel.class);
+
+        assertThatThrownBy(() -> consumer.recibir(mensajeAmqp(9L), channel))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        verify(gastoComunService, never()).crear(any(GastoComunRequest.class));
+        verify(channel, never()).basicAck(anyLong(), anyBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"ticket_id\": \"  \",", "\"ticket_id\": null,", ""})
+    void debeIgnorarComandoSinTicketIdYEnviarAck(String campoTicket) throws IOException {
+        Message message = mock(Message.class);
+        MessageProperties props = new MessageProperties();
+        props.setDeliveryTag(10L);
+        when(message.getMessageProperties()).thenReturn(props);
+        when(message.getBody()).thenReturn(
+                ("{" + campoTicket + "\"accion\": \"REGISTRAR_GASTO\", \"usuario_id\": \"admin-1\", \"payload\": {}}").getBytes());
+        Channel channel = mock(Channel.class);
+
+        consumer.recibir(message, channel);
+
+        verify(gastoComunService, never()).crear(any(GastoComunRequest.class));
+        verify(solicitudJobRepository, never()).saveAndFlush(any(SolicitudJob.class));
+        verify(channel).basicAck(10L, false);
     }
 }

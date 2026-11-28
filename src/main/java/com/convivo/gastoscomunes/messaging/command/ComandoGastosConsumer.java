@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -59,18 +60,34 @@ public class ComandoGastosConsumer {
     }
 
     public void procesarComando(JsonNode root) {
-        String ticketId = root.path("ticket_id").asText();
+        String ticketId = root.path("ticket_id").asText("");
         String modulo = root.path("modulo").asText("GASTOS");
         String accion = root.path("accion").asText();
         String usuarioId = root.path("usuario_id").asText();
         String rol = root.path("rol").asText("administrador");
         JsonNode payload = root.path("payload");
 
-        SolicitudJob job = solicitudJobRepository.findById(ticketId)
-                .orElseGet(() -> new SolicitudJob(
-                        ticketId, modulo, accion, usuarioId, "PROCESANDO", null, null, Instant.now(), Instant.now()));
-        job.setEstado("PROCESANDO");
-        job = solicitudJobRepository.save(job);
+        if (ticketId.isBlank()) {
+            log.warn("Comando sin ticket_id ignorado: modulo={}, accion={}", modulo, accion);
+            return;
+        }
+        if (solicitudJobRepository.existsById(ticketId)) {
+            log.info("Comando duplicado ignorado, ticket ya procesado: ticketId={}", ticketId);
+            return;
+        }
+        SolicitudJob job;
+        try {
+            // El consumer no es transaccional: saveAndFlush confirma el claim antes de ejecutar la acción.
+            // Un job PROCESANDO tras una caída no se reintenta (tradeoff aceptado: evita duplicar gasto o pago).
+            job = solicitudJobRepository.saveAndFlush(new SolicitudJob(
+                    ticketId, modulo, accion, usuarioId, "PROCESANDO", null, null, Instant.now(), Instant.now()));
+        } catch (DataIntegrityViolationException ex) {
+            if (!solicitudJobRepository.existsById(ticketId)) {
+                throw ex; // otra restricción (p. ej. NOT NULL): no es un duplicado, no se descarta en silencio
+            }
+            log.info("Comando duplicado ignorado, otro consumidor tomó el ticket: ticketId={}", ticketId);
+            return;
+        }
 
         try {
             switch (accion) {
