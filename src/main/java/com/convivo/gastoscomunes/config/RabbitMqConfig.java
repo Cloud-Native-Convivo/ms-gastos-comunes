@@ -73,9 +73,26 @@ public class RabbitMqConfig {
         return QueueBuilder.durable(props.colaDeadLetter()).build();
     }
 
+    // Los argumentos x-dead-letter-* son inmutables y el BFF declara esta misma cola
+    // (bff/src/messaging/colas.ts): ambos lados deben declararla idéntica o RabbitMQ responde 406.
+    private static final String DLQ_COMANDOS = "gastos_comandos_dlq";
+
     @Bean
     public Queue gastosComandosQueue() {
-        return QueueBuilder.durable("gastos_comandos_queue").build();
+        return QueueBuilder.durable("gastos_comandos_queue")
+                .withArgument("x-dead-letter-exchange", props.dlx())
+                .withArgument("x-dead-letter-routing-key", DLQ_COMANDOS)
+                .build();
+    }
+
+    @Bean
+    public Queue gastosComandosDlq() {
+        return QueueBuilder.durable(DLQ_COMANDOS).build();
+    }
+
+    @Bean
+    public Binding bindingComandosDlq(Queue gastosComandosDlq, DirectExchange gastosDlx) {
+        return BindingBuilder.bind(gastosComandosDlq).to(gastosDlx).with(DLQ_COMANDOS);
     }
 
 
