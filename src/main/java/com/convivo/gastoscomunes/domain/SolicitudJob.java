@@ -4,16 +4,20 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Lob;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.time.Instant;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
+import org.springframework.data.domain.Persistable;
 
 @Entity
 @Table(name = "solicitudes_jobs")
-public class SolicitudJob {
+public class SolicitudJob implements Persistable<String> {
 
     @Id
     @Column(name = "ticket_id", length = 64)
@@ -49,6 +53,10 @@ public class SolicitudJob {
     @Column(name = "actualizado_en", nullable = false)
     private Instant actualizadoEn;
 
+    // El id es asignado: sin esto save() hace merge (SELECT + UPDATE) y un ticket duplicado no choca en la PK.
+    @Transient
+    private boolean nuevo = true;
+
     public SolicitudJob() {
     }
 
@@ -71,6 +79,22 @@ public class SolicitudJob {
         this.error = error;
         this.creadoEn = creadoEn;
         this.actualizadoEn = actualizadoEn;
+    }
+
+    @Override
+    public String getId() {
+        return ticketId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return nuevo;
+    }
+
+    @PostLoad
+    @PostPersist
+    void marcarNoNuevo() {
+        nuevo = false;
     }
 
     public String getTicketId() {
