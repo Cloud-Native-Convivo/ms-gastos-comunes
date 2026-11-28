@@ -59,11 +59,13 @@ class JobControllerTest {
         solicitudJobRepository.save(job);
     }
 
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor jwtDe(String sub) {
+        return jwt().jwt(j -> j.subject(sub)).authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"));
+    }
+
     @Test
     void debeRetornarEstadoDeJobPorTicketId() throws Exception {
-        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
-                        .header("X-Usuario-Sub", "user-admin-1")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
+        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123").with(jwtDe("user-admin-1")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticket_id", is("ticket-123")))
                 .andExpect(jsonPath("$.modulo", is("GASTOS")))
@@ -72,32 +74,29 @@ class JobControllerTest {
 
     @Test
     void debeRetornar404SiJobNoExiste() throws Exception {
-        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-inexistente")
+        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-inexistente").with(jwtDe("user-admin-1")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void debeRetornar404SiElJobPerteneceAOtroUsuarioAunqueElHeaderCoincidaConElDueno() throws Exception {
+        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
                         .header("X-Usuario-Sub", "user-admin-1")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
+                        .with(jwtDe("otro-usuario")))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void debeRetornar404SiElJobPerteneceAOtroUsuario() throws Exception {
+    void debeUsarElClaimSubAunqueOidSeaDistinto() throws Exception {
         mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
-                        .header("X-Usuario-Sub", "otro-usuario")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
-                .andExpect(status().isNotFound());
+                        .with(jwt().jwt(j -> j.subject("user-admin-1").claim("oid", "otro-oid"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
+                .andExpect(status().isOk());
     }
 
     @Test
-    void debeRetornar401SiFaltaElHeaderDeIdentidad() throws Exception {
-        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void debeRetornar401SiElHeaderDeIdentidadEstaEnBlanco() throws Exception {
-        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123")
-                        .header("X-Usuario-Sub", " ")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMINISTRADOR"))))
+    void debeRetornar401SinAutenticacion() throws Exception {
+        mockMvc.perform(get("/api/v1/gastos/jobs/ticket-123").header("X-Usuario-Sub", "user-admin-1"))
                 .andExpect(status().isUnauthorized());
     }
 }
