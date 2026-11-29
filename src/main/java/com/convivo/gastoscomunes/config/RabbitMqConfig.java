@@ -109,6 +109,7 @@ public class RabbitMqConfig {
     }
 
     private static final String RK_RESERVA_EXPIRADA = "reserva_expirada";
+    private static final String RK_RESERVA_CANCELADA = "reserva_cancelada";
     private static final String DLQ_RESERVA_EXPIRADA = "gastos_reserva_expirada_dlq";
 
     @Bean
@@ -129,6 +130,14 @@ public class RabbitMqConfig {
         return BindingBuilder.bind(gastosReservaExpiradaQueue)
                 .to(espaciosEventsExchange)
                 .with(RK_RESERVA_EXPIRADA);
+    }
+
+    // La misma cola recibe expiración y cancelación: ambas anulan el cobro pendiente de la reserva.
+    @Bean
+    public Binding bindingReservaCancelada(Queue gastosReservaExpiradaQueue, TopicExchange espaciosEventsExchange) {
+        return BindingBuilder.bind(gastosReservaExpiradaQueue)
+                .to(espaciosEventsExchange)
+                .with(RK_RESERVA_CANCELADA);
     }
 
     @Bean

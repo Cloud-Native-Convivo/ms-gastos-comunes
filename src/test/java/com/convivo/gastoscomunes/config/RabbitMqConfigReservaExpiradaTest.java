@@ -29,4 +29,13 @@ class RabbitMqConfigReservaExpiradaTest {
         Binding binding = config.bindingReservaExpirada(cola, exchange);
         assertThat(binding.getRoutingKey()).isEqualTo("reserva_expirada");
     }
+
+    @Test
+    void mismaColaTambienEscuchaReservaCancelada() {
+        Queue cola = config.gastosReservaExpiradaQueue();
+        Binding binding = config.bindingReservaCancelada(cola, config.espaciosEventsExchange());
+        assertThat(binding.getDestination()).isEqualTo("gastos_reserva_expirada_queue");
+        assertThat(binding.getExchange()).isEqualTo("espacios_events");
+        assertThat(binding.getRoutingKey()).isEqualTo("reserva_cancelada");
+    }
 }
