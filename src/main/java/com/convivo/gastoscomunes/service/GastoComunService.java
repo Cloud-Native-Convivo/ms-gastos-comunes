@@ -222,14 +222,21 @@ public class GastoComunService {
 
     /**
      * Anula (borrado lógico) el cobro asociado a una reserva que expiró sin
-     * pago. Si el cobro ya está {@code PAGADO} (pagó justo cuando expiraba),
-     * no se anula: se deja para revisión manual.
+     * pago o que fue cancelada (ambos eventos llegan por la misma cola). Solo
+     * se anula un cobro {@code PENDIENTE}; {@code PAGADO}/{@code PARCIAL}
+     * se dejan para revisión manual (no hay reembolso) y {@code ELIMINADO}
+     * es un no-op.
      *
-     * @param reservaId reserva que expiró
+     * @param reservaId reserva que expiró o fue cancelada
      */
     public void anularPorReservaExpirada(String reservaId) {
         gastoComunRepository.findByOrigenAndReferenciaExterna(OrigenGasto.RESERVA_ESPACIO, reservaId)
                 .ifPresentOrElse(gasto -> {
+                    if (gasto.getEstado() == EstadoGasto.ELIMINADO) {
+                        // Cancelación y expiración de la misma reserva llegan como eventos distintos.
+                        log.info("Cobro de la reserva {} ya estaba anulado, nada que hacer", reservaId);
+                        return;
+                    }
                     if (gasto.getEstado() != EstadoGasto.PENDIENTE) {
                         log.error(
                                 "COBRO EN ESTADO {} SOBRE RESERVA EXPIRADA: no se anula el cobro de la reserva {}. Requiere revisión manual.",

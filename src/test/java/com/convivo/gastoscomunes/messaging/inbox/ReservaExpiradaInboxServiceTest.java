@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.convivo.gastoscomunes.messaging.inbox.dto.ReservaExpiradaEvent;
 import com.convivo.gastoscomunes.service.GastoComunService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Method;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -97,5 +98,27 @@ class ReservaExpiradaInboxServiceTest {
                 .as("procesar() debe ser @Transactional: es lo que une el save() del Inbox "
                         + "y anularPorReservaExpirada() en una sola transacción")
                 .isTrue();
+    }
+
+    @Test
+    void procesaPayloadDeReservaCanceladaConLaMismaRuta() throws Exception {
+        // Mismo shape que reserva_expirada: snake_case y camelCase a la vez.
+        ReservaExpiradaEvent cancelada = ReservaExpiradaEvent.desde(new ObjectMapper().readTree(
+                "{\"event_id\":\"evt-can-1\",\"eventId\":\"evt-can-1\",\"reserva_id\":\"res-1\",\"reservaId\":\"res-1\"}"));
+        when(inboxRepository.existsById("evt-can-1")).thenReturn(false);
+
+        assertThat(service.procesar(cancelada)).isEqualTo(ResultadoProcesamiento.PROCESADO);
+
+        verify(gastoComunService, times(1)).anularPorReservaExpirada("res-1");
+    }
+
+    @Test
+    void cancelacionDuplicadaNoVuelveAAnular() {
+        when(inboxRepository.existsById("evt-can-1")).thenReturn(true);
+
+        assertThat(service.procesar(new ReservaExpiradaEvent("evt-can-1", "res-1")))
+                .isEqualTo(ResultadoProcesamiento.DUPLICADO);
+
+        verify(gastoComunService, never()).anularPorReservaExpirada(any());
     }
 }
