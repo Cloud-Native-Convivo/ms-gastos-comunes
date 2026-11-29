@@ -262,4 +262,18 @@ class GastoComunServiceTest {
 
         verify(gastoRepo, never()).save(any());
     }
+
+    @Test
+    void anularPorReservaExpiradaEsNoOpSiElCobroYaEstabaEliminado() {
+        GastoComun gasto = GastoComun.crear(
+                COND, "A-1", "Reserva Espacio 6", new BigDecimal("15000"), OrigenGasto.RESERVA_ESPACIO, "6", null);
+        gasto.eliminar();
+        when(gastoRepo.findByOrigenAndReferenciaExterna(OrigenGasto.RESERVA_ESPACIO, "6"))
+                .thenReturn(Optional.of(gasto));
+
+        servicio.anularPorReservaExpirada("6");
+
+        assertThat(gasto.getEstado()).isEqualTo(EstadoGasto.ELIMINADO);
+        verify(gastoRepo, never()).save(any());
+    }
 }
